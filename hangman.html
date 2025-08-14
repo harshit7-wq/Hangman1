@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hangman – Fruit Edition</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      margin: 0; padding: 24px;
+      display: flex; justify-content: center; align-items: center;
+      min-height: 100vh; background: #f7f7fb;
+    }
+    .card {
+      width: 100%; max-width: 720px;
+      background: #fff; border-radius: 14px;
+      padding: 24px; box-shadow: 0 8px 24px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 8px; font-size: 1.6rem; }
+    .sub { color: #666; margin-bottom: 20px; }
+    .status-row {
+      display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center;
+      margin-bottom: 12px;
+    }
+    .word {
+      font: 700 2rem/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      letter-spacing: .2rem; word-break: break-word;
+      padding: 12px 0; border-bottom: 1px dashed #e6e6ef;
+    }
+    .info {
+      display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+      color: #444;
+    }
+    .badge {
+      background: #f0f3ff; color: #2f49d1; border: 1px solid #dfe6ff;
+      padding: 6px 10px; border-radius: 999px; font-size: .9rem;
+    }
+    .kb {
+      display: grid; gap: 8px; margin-top: 16px;
+      grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+    }
+    .kb button {
+      padding: 10px 0; border-radius: 8px; border: 1px solid #e6e6ef;
+      background: #fafafe; cursor: pointer; font-weight: 600;
+      transition: transform .04s ease, background .15s ease;
+      user-select: none;
+    }
+    .kb button:hover:not(:disabled) { background: #f0f0ff; }
+    .kb button:active:not(:disabled) { transform: translateY(1px); }
+    .kb button:disabled { background: #f3f3f7; color: #9aa; border-color: #eee; cursor: not-allowed; }
+    .controls { margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn {
+      padding: 10px 14px; border-radius: 10px; border: 1px solid #e6e6ef;
+      background: #111; color: #fff; cursor: pointer; font-weight: 700;
+    }
+    .btn.secondary { background: #fff; color: #222; }
+    .msg {
+      margin-top: 12px; font-weight: 700;
+    }
+    .success { color: #118a25; }
+    .error { color: #c62828; }
+    .hint { font-size: .9rem; color: #666; margin-top: 6px; }
+    .hangman {
+      margin: 8px 0 12px; height: 12px; display: flex; gap: 6px; align-items: center;
+    }
+    .stick { height: 8px; flex: 1; background: #e6e6ef; border-radius: 999px; overflow: hidden; }
+    .stick > span { display: block; height: 100%; width: 0%; background: #c62828; transition: width .25s ease; }
+    @media (max-width: 480px) {
+      .word { font-size: 1.6rem; letter-spacing: .15rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Hangman</h1>
+    <div class="sub">Guess the secret fruit. You have <strong id="max">6</strong> attempts.</div>
+
+    <div class="status-row">
+      <div id="display" class="word">_ _ _ _ _</div>
+      <div class="info">
+        <span class="badge">Wrong: <span id="wrongCount">0</span></span>
+        <span class="badge">Guessed: <span id="guessed">—</span></span>
+      </div>
+    </div>
+
+    <div class="hangman">
+      <div class="stick"><span id="bar"></span></div>
+      <div id="attemptsLeft" class="hint">Attempts left: 6</div>
+    </div>
+
+    <div id="keyboard" class="kb" aria-label="On-screen keyboard"></div>
+
+    <div class="controls">
+      <button id="new" class="btn">🔄 New Word</button>
+      <button id="reveal" class="btn secondary">👀 Reveal</button>
+    </div>
+
+    <div id="message" class="msg"></div>
+  </div>
+
+  <script>
+    // --- Game Data (same word list as your Python version) ---
+    const WORDS = ["apple", "banana", "orange", "grape", "watermelon"];
+
+    // --- State ---
+    let secret = "";
+    let display = [];
+    let guessed = new Set();
+    let wrong = 0;
+    const MAX = 6;
+
+    // --- Elements ---
+    const elDisplay = document.getElementById("display");
+    const elWrong = document.getElementById("wrongCount");
+    const elGuessed = document.getElementById("guessed");
+    const elAttempts = document.getElementById("attemptsLeft");
+    const elKeyboard = document.getElementById("keyboard");
+    const elMsg = document.getElementById("message");
+    const elBar = document.getElementById("bar");
+    document.getElementById("max").textContent = MAX;
+
+    // --- Helpers ---
+    function pickWord() {
+      return WORDS[Math.floor(Math.random() * WORDS.length)].toLowerCase();
+    }
+
+    function render() {
+      elDisplay.textContent = display.join(" ");
+      elWrong.textContent = wrong;
+      elGuessed.textContent = guessed.size ? [...guessed].sort().join(", ") : "—";
+      elAttempts.textContent = `Attempts left: ${MAX - wrong}`;
+      elBar.style.width = `${(wrong / MAX) * 100}%`;
+    }
+
+    function setMessage(text, type = "") {
+      elMsg.className = "msg " + (type || "");
+      elMsg.textContent = text;
+    }
+
+    function disableAllKeys(disabled = true) {
+      [...elKeyboard.querySelectorAll("button")].forEach(b => b.disabled = disabled || b.dataset.used === "1");
+    }
+
+    function resetKeyboard() {
+      const letters = "abcdefghijklmnopqrstuvwxyz".split("");
+      elKeyboard.innerHTML = "";
+      letters.forEach(l => {
+        const btn = document.createElement("button");
+        btn.textContent = l.toUpperCase();
+        btn.dataset.letter = l;
+        btn.addEventListener("click", () => handleGuess(l, btn));
+        elKeyboard.appendChild(btn);
+      });
+    }
+
+    function start() {
+      secret = pickWord();
+      display = Array(secret.length).fill("_");
+      guessed = new Set();
+      wrong = 0;
+      setMessage("");
+      resetKeyboard();
+      render();
+    }
+
+    function handleGuess(letter, btnEl) {
+      if (guessed.has(letter) || wrong >= MAX) return;
+
+      guessed.add(letter);
+      btnEl.dataset.used = "1";
+      btnEl.disabled = true;
+
+      if (secret.includes(letter)) {
+        // Reveal all positions
+        [...secret].forEach((ch, i) => {
+          if (ch === letter) display[i] = letter;
+        });
+        render();
+
+        if (!display.includes("_")) {
+          setMessage(`🎉 Congratulations! You guessed the word: ${secret}`, "success");
+          disableAllKeys(true);
+        }
+      } else {
+        wrong++;
+        render();
+
+        if (wrong >= MAX) {
+          setMessage(`💥 Out of attempts. The word was: ${secret}`, "error");
+          disableAllKeys(true);
+        }
+      }
+    }
+
+    // Keyboard typing support
+    window.addEventListener("keydown", (e) => {
+      const l = e.key.toLowerCase();
+      if (l >= "a" && l <= "z" && wrong < MAX && !guessed.has(l)) {
+        const btn = [...elKeyboard.querySelectorAll("button")].find(b => b.dataset.letter === l);
+        if (btn) handleGuess(l, btn);
+      }
+    });
+
+    // Controls
+    document.getElementById("new").addEventListener("click", start);
+    document.getElementById("reveal").addEventListener("click", () => {
+      setMessage(`🔎 Reveal: ${secret}`, ""); 
+      // Optionally end the round:
+      // disableAllKeys(true);
+    });
+
+    // Init
+    start();
+  </script>
+</body>
+</html>
